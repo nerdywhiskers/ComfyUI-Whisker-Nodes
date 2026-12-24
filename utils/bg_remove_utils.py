@@ -52,7 +52,10 @@ def _rmbg_roots():
         # registered model folder (e.g. <root>/checkpoints -> <root>/rmbg).
         import folder_paths  # type: ignore
 
-        for paths, _ in folder_paths.folder_names_and_paths.values():
+        registered = folder_paths.folder_names_and_paths
+        if "rmbg" in registered:
+            roots.extend(Path(p) for p in registered["rmbg"][0])
+        for paths, _ in registered.values():
             roots.extend(Path(p).parent / "rmbg" for p in paths)
     except Exception:
         pass
@@ -113,6 +116,49 @@ def _soft_empty_cache():
             torch.cuda.empty_cache()
 
 
+def _load_without_from_pretrained(source, token=None):
+    """
+    Build the model and load its weights directly.
+
+    transformers 5's from_pretrained can't load BiRefNet/RMBG-2.0: it builds
+    models on the meta device, where their constructor's .item() calls fail,
+    and it relies on post_init() and a PretrainedConfig, which they skip or
+    replace.
+    """
+    from safetensors.torch import load_file
+    from transformers import AutoConfig
+    from transformers.dynamic_module_utils import get_class_from_dynamic_module
+
+    config = AutoConfig.from_pretrained(source, trust_remote_code=True, token=token)
+    model_cls = get_class_from_dynamic_module(
+        config.auto_map["AutoModelForImageSegmentation"], source, token=token
+    )
+    if os.path.isdir(source):
+        folder = Path(source)
+        # One file, or model-00001-of-0000N.safetensors shards.
+        files = [folder / "model.safetensors"]
+        if not files[0].is_file():
+            files = sorted(folder.glob("model-*.safetensors")) or [folder / "pytorch_model.bin"]
+    else:
+        from huggingface_hub import hf_hub_download
+
+        files = [Path(hf_hub_download(source, "model.safetensors", token=token))]
+
+    state = {}
+    for f in files:
+        if f.suffix == ".bin":
+            state.update(torch.load(f, map_location="cpu", weights_only=True))
+        else:
+            state.update(load_file(str(f)))
+
+    model = model_cls(config).float()
+    missing, _ = model.load_state_dict(state, strict=False)
+    missing = set(missing) & {n for n, _ in model.named_parameters()}
+    if missing:
+        raise RuntimeError(f"Weights in {source} are incomplete, missing: {', '.join(sorted(missing)[:5])}")
+    return model
+
+
 def load_model(name):
     if name not in MODEL_REGISTRY:
         raise ValueError(f"Unknown model '{name}'. Choose from: {list(MODEL_REGISTRY)}")
@@ -120,6 +166,7 @@ def load_model(name):
         return MODEL_CACHE[name]
 
     try:
+        import transformers
         from transformers import AutoModelForImageSegmentation
     except ImportError as e:
         raise ImportError(
@@ -150,12 +197,15 @@ def load_model(name):
             from transformers.modeling_utils import PreTrainedModel as _PTM
 
             _orig_tie = _PTM.tie_weights
-            _PTM.tie_weights = lambda self, *args, **kwargs: None  # type: ignore[method-assign]
+            _PTM.tie_weights = lambda self: None  # type: ignore[method-assign]
         except Exception:
             _PTM = None  # type: ignore[assignment]
             _orig_tie = None
         try:
-            model = AutoModelForImageSegmentation.from_pretrained(source, **kwargs)
+            if int(transformers.__version__.split(".")[0]) >= 5:
+                model = _load_without_from_pretrained(source, kwargs.get("token"))
+            else:
+                model = AutoModelForImageSegmentation.from_pretrained(source, **kwargs)
         finally:
             try:
                 if _PTM is not None and _orig_tie is not None:
