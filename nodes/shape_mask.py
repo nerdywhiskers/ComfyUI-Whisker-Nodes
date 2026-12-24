@@ -44,6 +44,10 @@ class ShapeMask:
     RETURN_NAMES = ("image", "mask")
     FUNCTION = "generate"
     CATEGORY = "whisker-nodes"
+    DESCRIPTION = (
+        "Draw a rectangle, rounded rectangle or ellipse of an exact pixel size on a "
+        "canvas, anchored at one of nine positions. Outputs the image and its mask."
+    )
 
     def generate(self, **kwargs):
         # Input names contain spaces, so they arrive via **kwargs.

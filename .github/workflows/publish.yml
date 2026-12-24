@@ -5,6 +5,8 @@ on:
     paths:
       - pyproject.toml
     branches: [ main ]
+  # Manual run, e.g. to retry a publish that failed.
+  workflow_dispatch:
 
 jobs:
   publish:
@@ -13,16 +15,23 @@ jobs:
     steps:
       - uses: actions/checkout@v5
         with:
-          fetch-depth: 2
+          fetch-depth: 0
       - name: Check whether the version changed
         id: version
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BEFORE: ${{ github.event.before }}
         run: |
           # The path filter fires on any pyproject.toml edit, but the registry
-          # rejects a re-publish of an existing version with a 400. Only run the
-          # publish step when [project] version actually moved.
+          # rejects a re-publish of an existing version with a 400. Compare with
+          # the commit main pointed at before this push, not HEAD^, so a bump
+          # anywhere in a multi-commit push counts.
           read_version() { sed -n 's/^version[[:space:]]*=[[:space:]]*"\(.*\)"/\1/p' | head -1; }
           current=$(read_version < pyproject.toml)
-          previous=$(git show HEAD^:pyproject.toml 2>/dev/null | read_version || true)
+          previous=""
+          if [ "$EVENT_NAME" = "push" ]; then
+            previous=$(git show "$BEFORE:pyproject.toml" 2>/dev/null | read_version || true)
+          fi
           echo "previous=${previous:-<none>} current=$current"
           if [ "$current" = "$previous" ]; then
             echo "Version unchanged; skipping publish."
@@ -30,8 +39,26 @@ jobs:
           else
             echo "changed=true" >> "$GITHUB_OUTPUT"
           fi
+      - name: Check registry metadata
+        if: steps.version.outputs.changed == 'true'
+        run: |
+          # comfy-cli publishes a missing DisplayName as an empty title without
+          # failing, and every publish overwrites what the registry has.
+          python3 - <<'PY'
+          import sys, tomllib
+          data = tomllib.load(open("pyproject.toml", "rb"))
+          missing = [
+              name for name, value in {
+                  "project.description": data["project"].get("description"),
+                  "tool.comfy.DisplayName": data["tool"]["comfy"].get("DisplayName"),
+              }.items() if not value
+          ]
+          if missing:
+              sys.exit(f"pyproject.toml is missing: {', '.join(missing)}")
+          PY
       - name: Publish to Registry
         if: steps.version.outputs.changed == 'true'
         uses: Comfy-Org/publish-node-action@main
         with:
           personal_access_token: ${{ secrets.REGISTRY_ACCESS_TOKEN }}
+          skip_checkout: 'true'

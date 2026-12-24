@@ -1,14 +1,10 @@
 """Test that all node modules can be imported successfully."""
-import sys
-import os
 
-# Add parent directory to path
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 
 def test_import_all_nodes():
     """Verify all node classes can be imported."""
-    from nodes import NODE_CLASS_MAPPINGS, NODE_DISPLAY_NAME_MAPPINGS
+    from whisker_nodes.nodes import NODE_CLASS_MAPPINGS, NODE_DISPLAY_NAME_MAPPINGS
 
     expected_nodes = [
         "RandomCubeGrid",
@@ -33,10 +29,10 @@ def test_import_all_nodes():
 
 def test_node_categories():
     """Verify nodes have correct category."""
-    from nodes.random_cube_grid import RandomCubeGrid
-    from nodes.offset_image import OffsetImageNode
-    from nodes.bg_remove import BGRemoveCompose
-    from nodes.shape_mask import ShapeMask
+    from whisker_nodes.nodes.random_cube_grid import RandomCubeGrid
+    from whisker_nodes.nodes.offset_image import OffsetImageNode
+    from whisker_nodes.nodes.bg_remove import BGRemoveCompose
+    from whisker_nodes.nodes.shape_mask import ShapeMask
 
     assert RandomCubeGrid.CATEGORY == "whisker-nodes"
     assert OffsetImageNode.CATEGORY == "whisker-nodes"

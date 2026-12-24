@@ -1,7 +1,5 @@
 import torch
-import torch.nn.functional as F
 from PIL import ImageFilter
-import numpy as np
 from torchvision.transforms.functional import to_pil_image, to_tensor
 
 class OffsetImageNode:
@@ -21,6 +19,10 @@ class OffsetImageNode:
     RETURN_NAMES = ("offset_image", "seam_mask",)
     FUNCTION = "offset_image"
     CATEGORY = "whisker-nodes"
+    DESCRIPTION = (
+        "Shift an image with wrap-around and output a mask over the wrap seams, "
+        "ready for inpainting into a seamless tile."
+    )
 
     def offset_image(self, image, offset_x, offset_y, mask_thickness, mask_blur):
         b, h, w, c = image.shape
@@ -30,14 +32,15 @@ class OffsetImageNode:
         half_lo = mask_thickness // 2
         half_hi = mask_thickness - half_lo
 
-        if offset_x != 0:
-            seam_x = offset_x % w
+        # A shift by a whole multiple of the size leaves no seam.
+        seam_x = offset_x % w
+        if seam_x != 0:
             x_lo = max(0, seam_x - half_lo)
             x_hi = min(w, seam_x + half_hi)
             mask[:, x_lo:x_hi] = 1.0
 
-        if offset_y != 0:
-            seam_y = offset_y % h
+        seam_y = offset_y % h
+        if seam_y != 0:
             y_lo = max(0, seam_y - half_lo)
             y_hi = min(h, seam_y + half_hi)
             mask[y_lo:y_hi, :] = 1.0

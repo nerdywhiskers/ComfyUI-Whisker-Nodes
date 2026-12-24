@@ -1,14 +1,11 @@
-"""Test utility functions from utils/bg_remove_utils.py."""
-import sys
-import os
+"""Test utility functions from whisker_nodes.utils/bg_remove_utils.py."""
 import torch
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 
 def test_hex_to_rgb_valid():
     """Test valid hex color conversion."""
-    from utils.bg_remove_utils import hex_to_rgb
+    from whisker_nodes.utils.bg_remove_utils import hex_to_rgb
 
     assert hex_to_rgb("#FF0000") == (255, 0, 0)
     assert hex_to_rgb("00FF00") == (0, 255, 0)
@@ -19,9 +16,8 @@ def test_hex_to_rgb_valid():
 
 def test_hex_to_rgb_invalid():
     """Test invalid hex color raises ValueError."""
-    from utils.bg_remove_utils import hex_to_rgb
+    from whisker_nodes.utils.bg_remove_utils import hex_to_rgb
 
-    import pytest
     try:
         hex_to_rgb("GGGGGG")
         assert False, "Should have raised ValueError"
@@ -37,7 +33,7 @@ def test_hex_to_rgb_invalid():
 
 def test_mask_bbox():
     """Test bounding box calculation from mask."""
-    from utils.bg_remove_utils import mask_bbox
+    from whisker_nodes.utils.bg_remove_utils import mask_bbox
 
     # Create a mask with a rectangle in the middle
     mask = torch.zeros(64, 64)
@@ -54,7 +50,7 @@ def test_mask_bbox():
 
 def test_mask_bbox_empty():
     """Test empty mask returns None."""
-    from utils.bg_remove_utils import mask_bbox
+    from whisker_nodes.utils.bg_remove_utils import mask_bbox
 
     mask = torch.zeros(32, 32)
     assert mask_bbox(mask) is None

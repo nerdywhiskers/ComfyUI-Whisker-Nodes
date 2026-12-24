@@ -5,21 +5,29 @@ from ..utils.bg_remove_utils import MODEL_REGISTRY, predict_mask, mask_bbox
 from .bg_remove import POSITIONS, resolve_canvas_anchor
 
 
-def _pad_frame(frame, alpha, pad_top, pad_bottom, pad_left, pad_right,
+def _shared_bbox(alphas):
+    """
+    Bounding box covering the subject in every frame, or None if all are
+    empty. Cropping all frames to one box keeps their motion and scale.
+    """
+    return mask_bbox(alphas.amax(dim=0))
+
+
+def _pad_frame(frame, alpha, bbox, pad_top, pad_bottom, pad_left, pad_right,
                position="middle-center", crop_padding=0,
                fit_to_canvas=False, original_image_scale=1.0):
     """
-    Crop the asset using the mask bbox expanded by crop_padding, scale it
+    Crop the asset to bbox expanded by crop_padding, scale it
     into (cell - paddings) preserving aspect ratio, and anchor it inside
     the padded area per position. Same crop -> scale -> anchor pipeline as
     BG Remove + Compose, applied per sprite cell. Returns a frame and alpha
     of the same shape as the input frame.
 
-    Defaults (crop 0, no fit-to-canvas, scale 1.0) reduce to the legacy
-    behavior: tight bbox, never upscale, centered.
+    Pass the same bbox for every frame of an animation, so all frames get the
+    same crop, scale and placement. Defaults (crop 0, no fit-to-canvas, scale
+    1.0) never upscale and center the crop.
     """
     H, W = int(frame.shape[0]), int(frame.shape[1])
-    bbox = mask_bbox(alpha)
     if bbox is None:
         return torch.zeros_like(frame), torch.zeros_like(alpha)
 
@@ -69,16 +77,16 @@ def _pad_frame(frame, alpha, pad_top, pad_bottom, pad_left, pad_right,
 
 def _prune_frames(frames, target_count, start_index, end_index):
     """
-    Prune a batch of frames by skipping every N to approach target_count, then
-    apply start_index/end_index to the pruned set. end_index = -1 means last.
+    Pick target_count frames spread evenly over the batch (all of them if there
+    are fewer), then apply start_index/end_index to the pruned set. end_index = -1 means last.
     Returns the final batch tensor (may be empty).
     """
     total = int(frames.shape[0])
     if total == 0 or target_count < 1:
         return frames[:0]
 
-    step = max(1, total // target_count)
-    kept = list(range(0, total, step))[:target_count]
+    count = min(target_count, total)
+    kept = [i * total // count for i in range(count)]
     pruned = frames[kept]
 
     n = pruned.shape[0]
@@ -96,8 +104,8 @@ class SpriteSheetGenerator:
     """
     Concatenate frames from a video-like IMAGE batch into a single sprite sheet.
 
-    Pruning order: first reduce to target_frame_count by step-skipping
-    (step = total // target_frame_count), then keep [start_index..end_index]
+    Pruning order: first pick target_frame_count frames spread evenly over the
+    whole batch, then keep [start_index..end_index]
     of the pruned list (end_index = -1 means last).
 
     target_resolution constrains the final sheet's longest side. When > 0,
@@ -115,7 +123,8 @@ class SpriteSheetGenerator:
         internally, so per-frame mask quality is reduced for large sheets).
 
     padding_top/bottom/left/right + position anchor each frame's asset:
-    bbox-crop expanded by crop_padding via the mask (predicted, or incoming
+    crop to one bbox shared by all frames (so motion and relative size are
+    kept) expanded by crop_padding via the mask (predicted, or incoming
     alpha when bg_removal is 'none'), scale into (cell - paddings) per
     fit_to_canvas / original_image_scale preserving aspect ratio, and anchor
     per position within the padded area. Same crop -> scale -> anchor
@@ -165,7 +174,7 @@ class SpriteSheetGenerator:
                         "min": 0,
                         "max": 4096,
                         "step": 1,
-                        "tooltip": "Extra pixels kept around each frame's mask bbox before cropping, for breathing room. Same as BG Remove + Compose.",
+                        "tooltip": "Extra pixels kept around the shared crop (one box covering the subject in all frames), for breathing room. Same as BG Remove + Compose.",
                     },
                 ),
                 "fit_to_canvas": (
@@ -202,6 +211,10 @@ class SpriteSheetGenerator:
     RETURN_NAMES = ("image", "mask")
     FUNCTION = "generate"
     CATEGORY = "whisker-nodes"
+    DESCRIPTION = (
+        "Assemble video or animation frames into one sprite sheet, with frame "
+        "selection, a custom grid and optional background removal."
+    )
 
     def generate(self, frames, target_frame_count, start_index, end_index,
                  grid_cols, grid_rows, target_resolution, bg_removal, model,
@@ -258,11 +271,12 @@ class SpriteSheetGenerator:
             per_frame_alpha = predict_mask(final[:n_use], model, batch_size=batch_size)
             if input_alpha is not None:
                 per_frame_alpha = per_frame_alpha * input_alpha[:n_use]
+            bbox = _shared_bbox(per_frame_alpha)
             padded_frames = []
             padded_alphas = []
             for i in range(n_use):
                 pf, pa = _pad_frame(
-                    final[i], per_frame_alpha[i],
+                    final[i], per_frame_alpha[i], bbox,
                     padding_top, padding_bottom, padding_left, padding_right,
                     position, crop_padding, fit_to_canvas, original_image_scale,
                 )
@@ -271,11 +285,12 @@ class SpriteSheetGenerator:
             final = torch.stack(padded_frames, dim=0)
             per_frame_alpha = torch.stack(padded_alphas, dim=0)
         elif bg_removal == "none" and input_alpha is not None:
+            bbox = _shared_bbox(input_alpha[:n_use])
             anchored_frames = []
             anchored_alphas = []
             for i in range(n_use):
                 pf, pa = _pad_frame(
-                    final[i], input_alpha[i],
+                    final[i], input_alpha[i], bbox,
                     padding_top, padding_bottom, padding_left, padding_right,
                     position, crop_padding, fit_to_canvas, original_image_scale,
                 )

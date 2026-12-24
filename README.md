@@ -44,8 +44,8 @@ Removes the background of an input image with **BiRefNet** (MIT) or **RMBG-2.0**
 
 - `background`: `alpha` (transparent canvas) or `color` (solid `bg_color` canvas, alpha-blended).
 - `position`: nine canvas anchors (`top-left` … `bottom-right`) within the padded destination area.
-- `resize_to_fit`: when ON, the cropped asset scales proportionally to fit the destination area without clipping.
-- `scale`: multiplier on the cropped asset when `resize_to_fit` is OFF; oversized results are reduced proportionally to fit.
+- `fit_to_canvas`: when ON, the cropped asset scales proportionally to fit the destination area without clipping.
+- `original_image_scale`: multiplier on the cropped asset when `fit_to_canvas` is OFF; oversized results are reduced proportionally to fit.
 - `padding_top/bottom/left/right`: destination-canvas margins used for fitting and anchor placement.
 - `crop_padding`: source pixels retained around the predicted foreground bounds before resizing (default `20`).
 - Output: 4-channel RGBA `IMAGE` + `MASK`.
@@ -58,13 +58,13 @@ The model is moved to GPU only during inference and back to CPU between calls (v
 
 Concatenates frames from an `IMAGE` batch (e.g. from VideoHelperSuite's "Load Video" or stock animated-WebP loader) into a single sprite sheet.
 
-- `target_frame_count`: prune by step-skipping every `total // target` frames.
+- `target_frame_count`: number of frames to keep, spread evenly over the whole batch.
 - `start_index` / `end_index`: applied to the **pruned** set; `-1` = last.
 - `grid_cols × grid_rows`: explicit grid layout.
 - `target_resolution`: longest side of the final sheet (frames are resized first, so memory tracks the output size).
 - `bg_removal`: `none`, `per-frame` (BiRefNet/RMBG on each frame), or `whole-sheet` (single pass on the assembled sheet).
-- `padding_top/bottom/left/right` + `position`: only effective with `per-frame` bg removal (or `none` with RGBA input) — each frame's asset is bbox-cropped and anchored within `(cell − paddings)`.
-- `crop_padding` / `fit_to_canvas` / `original_image_scale`: same crop → scale → anchor pipeline as BG Remove + Compose, applied per sprite cell (defaults preserve the legacy tight-crop, never-upscale behavior).
+- `padding_top/bottom/left/right` + `position`: only effective with `per-frame` bg removal (or `none` with RGBA input) — all frames are cropped to one shared box covering the subject in every frame, then anchored within `(cell − paddings)`, so motion between frames is preserved.
+- `crop_padding` / `fit_to_canvas` / `original_image_scale`: same crop → scale → anchor pipeline as BG Remove + Compose, applied per sprite cell (by default, no extra crop padding and no upscaling).
 - `batch_size`: frames per bg-removal forward pass (default `4`). Only one chunk is on GPU at a time; lower to `1`–`2` on small GPUs, OOMs auto-retry in halves.
 - Output: 4-channel RGBA `IMAGE` + `MASK`.
 
