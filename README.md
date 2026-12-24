@@ -58,13 +58,13 @@ The model is moved to GPU only during inference and back to CPU between calls (v
 
 Concatenates frames from an `IMAGE` batch (e.g. from VideoHelperSuite's "Load Video" or stock animated-WebP loader) into a single sprite sheet.
 
-- `target_frame_count`: prune by step-skipping every `total // target` frames.
+- `target_frame_count`: number of frames to keep, spread evenly over the whole batch.
 - `start_index` / `end_index`: applied to the **pruned** set; `-1` = last.
 - `grid_cols × grid_rows`: explicit grid layout.
 - `target_resolution`: longest side of the final sheet (frames are resized first, so memory tracks the output size).
 - `bg_removal`: `none`, `per-frame` (BiRefNet/RMBG on each frame), or `whole-sheet` (single pass on the assembled sheet).
-- `padding_top/bottom/left/right` + `position`: only effective with `per-frame` bg removal (or `none` with RGBA input) — each frame's asset is bbox-cropped and anchored within `(cell − paddings)`.
-- `crop_padding` / `fit_to_canvas` / `original_image_scale`: same crop → scale → anchor pipeline as BG Remove + Compose, applied per sprite cell (defaults preserve the legacy tight-crop, never-upscale behavior).
+- `padding_top/bottom/left/right` + `position`: only effective with `per-frame` bg removal (or `none` with RGBA input) — all frames are cropped to one shared box covering the subject in every frame, then anchored within `(cell − paddings)`, so motion between frames is preserved.
+- `crop_padding` / `fit_to_canvas` / `original_image_scale`: same crop → scale → anchor pipeline as BG Remove + Compose, applied per sprite cell (by default, no extra crop padding and no upscaling).
 - `batch_size`: frames per bg-removal forward pass (default `4`). Only one chunk is on GPU at a time; lower to `1`–`2` on small GPUs, OOMs auto-retry in halves.
 - Output: 4-channel RGBA `IMAGE` + `MASK`.
 

@@ -8,7 +8,7 @@ import pytest
 import torch
 
 from whisker_nodes import NODE_CLASS_MAPPINGS
-from whisker_nodes.nodes import bg_remove
+from whisker_nodes.nodes import bg_remove, sprite_sheet
 from whisker_nodes.utils import bg_remove_utils
 
 REPO = pathlib.Path(__file__).resolve().parent.parent
@@ -133,3 +133,54 @@ def test_sample_workflow_widget_values_are_valid():
                 assert not isinstance(value, bool), where
                 assert spec[1]["min"] <= value <= spec[1]["max"], where
         assert not values, node["type"]
+
+
+@pytest.mark.parametrize("total,target,expected", [
+    (30, 16, [0, 1, 3, 5, 7, 9, 11, 13, 15, 16, 18, 20, 22, 24, 26, 28]),
+    (12, 4, [0, 3, 6, 9]),
+    (3, 16, [0, 1, 2]),
+])
+def test_frames_are_spread_over_the_whole_clip(total, target, expected):
+    frames = torch.arange(total).view(total, 1, 1, 1)
+    assert sprite_sheet._prune_frames(frames, target, 0, -1).flatten().tolist() == expected
+
+
+def jumping_frames():
+    """8x8 subject rising 4px per frame, growing to 8x12 in the last one."""
+    alpha = torch.zeros(4, 32, 32)
+    for i in range(4):
+        alpha[i, 20 - 4 * i:28 - 4 * i, 10:18] = 1
+    alpha[3, 16:20, 10:18] = 1
+    return alpha
+
+
+@pytest.mark.parametrize("bg_removal", ["none", "per-frame"])
+@pytest.mark.parametrize("options,scale", [({}, 1), ({"fit_to_canvas": True}, 32 / 20)])
+def test_sprite_sheet_keeps_motion_and_relative_size(monkeypatch, bg_removal, options, scale):
+    alpha = jumping_frames()
+    if bg_removal == "none":
+        frames = torch.cat([torch.ones(4, 32, 32, 3), alpha.unsqueeze(-1)], dim=-1)
+    else:
+        frames = torch.ones(4, 32, 32, 3)
+        monkeypatch.setattr(sprite_sheet, "predict_mask", lambda *_a, **_k: alpha)
+    _, mask = sprite_sheet.SpriteSheetGenerator().generate(
+        frames, 4, 0, -1, 4, 1, 0, bg_removal, "BiRefNet", 0, 0, 0, 0, **options
+    )
+    boxes = [bg_remove_utils.mask_bbox(cell, 0.5) for cell in mask[0].split(32, dim=1)]
+    tops = [b[0] for b in boxes]
+    heights = [b[2] - b[0] for b in boxes]
+    for i in range(4):
+        assert tops[0] - tops[i] == pytest.approx(4 * i * scale, abs=1)
+    assert heights == pytest.approx([h * scale for h in (8, 8, 8, 12)], abs=1)
+
+
+def test_sprite_sheet_with_blank_frames():
+    alpha = jumping_frames()
+    alpha[1] = 0
+    for a in (alpha, torch.zeros_like(alpha)):
+        frames = torch.cat([torch.ones(4, 32, 32, 3), a.unsqueeze(-1)], dim=-1)
+        _, mask = sprite_sheet.SpriteSheetGenerator().generate(
+            frames, 4, 0, -1, 4, 1, 0, "none", "BiRefNet", 0, 0, 0, 0
+        )
+        assert not mask[0, :, 32:64].any()
+        assert mask.any() == a.any()
