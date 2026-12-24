@@ -1,6 +1,6 @@
 [project]
 name = "ComfyUI-Whisker-Nodes"
-version = "1.1.0"
+version = "1.1.1"
 description = "Image and mask compositing utilities for ComfyUI: background removal, sprite sheets, strip masks, shape masks, cube grids, and image offsetting"
 authors = [
     {name = "nerdywhiskers"}
@@ -9,7 +9,8 @@ license = {text = "Apache-2.0"}
 dependencies = [
     "transformers>=4.40",
     "numpy",
-    "Pillow"
+    "Pillow",
+    "timm>=1.0"
 ]
 requires-python = ">=3.8"
 
@@ -19,12 +20,9 @@ Homepage = "https://github.com/nerdywhiskers/ComfyUI-Whisker-Nodes"
 
 [tool.comfy]
 PublisherId = "nerdywhiskers"
-banner_url = "https://raw.githubusercontent.com/nerdywhiskers/ComfyUI-Whisker-Nodes/main/banner.png"
-nodes = [
-    "RandomCubeGrid",
-    "OffsetImageNode",
-    "BGRemoveCompose",
-    "StripMaskGenerator",
-    "ShapeMask",
-    "SpriteSheetGenerator"
-]
+DisplayName = "Whisker Nodes"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+# Keep pytest from importing the repo root's __init__.py as a test package.
+addopts = "--confcutdir=tests"

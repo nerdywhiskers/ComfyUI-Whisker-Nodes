@@ -257,10 +257,10 @@
         0,
         0,
         "middle-center",
-        4,
         0,
         false,
-        1.0
+        1.0,
+        4
       ],
       "widgets_values_named": {
         "target_frame_count": 20,

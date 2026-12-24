@@ -202,6 +202,10 @@ class SpriteSheetGenerator:
     RETURN_NAMES = ("image", "mask")
     FUNCTION = "generate"
     CATEGORY = "whisker-nodes"
+    DESCRIPTION = (
+        "Assemble video or animation frames into one sprite sheet, with frame "
+        "selection, a custom grid and optional background removal."
+    )
 
     def generate(self, frames, target_frame_count, start_index, end_index,
                  grid_cols, grid_rows, target_resolution, bg_removal, model,

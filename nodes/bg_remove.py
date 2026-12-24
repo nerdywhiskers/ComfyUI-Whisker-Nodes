@@ -16,33 +16,6 @@ POSITIONS = [
 ]
 
 
-def resolve_position(
-    position,
-    canvas_h,
-    canvas_w,
-    asset_h,
-    asset_w,
-    pad_top,
-    pad_bottom,
-    pad_left,
-    pad_right,
-):
-    v, h = position.split("-")
-    v_idx = {"top": 0, "middle": 1, "bottom": 2}[v]
-    h_idx = {"left": 0, "center": 1, "right": 2}[h]
-
-    inner_h = max(1, canvas_h - pad_top - pad_bottom)
-    inner_w = max(1, canvas_w - pad_left - pad_right)
-    cell_h = inner_h / 3
-    cell_w = inner_w / 3
-
-    cell_y0 = pad_top + v_idx * cell_h
-    cell_x0 = pad_left + h_idx * cell_w
-    cy = int(round(cell_y0 + (cell_h - asset_h) / 2))
-    cx = int(round(cell_x0 + (cell_w - asset_w) / 2))
-    return cy, cx
-
-
 def resolve_canvas_anchor(
     position,
     canvas_h,
@@ -159,6 +132,10 @@ class BGRemoveCompose:
     RETURN_NAMES = ("image", "mask")
     FUNCTION = "compose"
     CATEGORY = "whisker-nodes"
+    DESCRIPTION = (
+        "Remove an image's background with BiRefNet or RMBG-2.0, then crop, scale "
+        "and place the subject on a transparent or solid-color canvas."
+    )
 
     def compose(
         self,
@@ -203,6 +180,9 @@ class BGRemoveCompose:
 
         out_masks = torch.zeros((b, canvas_height, canvas_width), dtype=torch.float32)
         masks = predict_mask(in_rgb, model)
+        if input_alpha is not None:
+            # Before the bbox, so already-transparent areas are cropped away too.
+            masks = masks * input_alpha
 
         orig_h, orig_w = in_rgb.shape[1], in_rgb.shape[2]
         inner_h = max(1, canvas_height - padding_top - padding_bottom)
@@ -226,8 +206,6 @@ class BGRemoveCompose:
 
             asset = in_rgb[i, y0:y1, x0:x1, :]
             alpha = mask_i[y0:y1, x0:x1]
-            if input_alpha is not None:
-                alpha = alpha * input_alpha[i, y0:y1, x0:x1]
             ah, aw = asset.shape[:2]
 
             fit_scale = min(inner_w / aw, inner_h / ah)

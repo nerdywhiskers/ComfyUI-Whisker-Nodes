@@ -47,9 +47,15 @@ def _rmbg_roots():
         val = os.environ.get(env_key)
         if val:
             roots.append(Path(val) / "rmbg")
-    # Extra path observed on this machine (extra_model_paths.yaml).
-    for p in (Path(r"F:\comfymodels\models\rmbg"), Path(r"F:\ComfyUI_windows_portable\ComfyUI\models\rmbg")):
-        roots.append(p)
+    try:
+        # Model roots from extra_model_paths.yaml: look for `rmbg` beside every
+        # registered model folder (e.g. <root>/checkpoints -> <root>/rmbg).
+        import folder_paths  # type: ignore
+
+        for paths, _ in folder_paths.folder_names_and_paths.values():
+            roots.extend(Path(p).parent / "rmbg" for p in paths)
+    except Exception:
+        pass
     # De-dupe while preserving order.
     seen, unique = set(), []
     for r in roots:
@@ -144,7 +150,7 @@ def load_model(name):
             from transformers.modeling_utils import PreTrainedModel as _PTM
 
             _orig_tie = _PTM.tie_weights
-            _PTM.tie_weights = lambda self: None  # type: ignore[method-assign]
+            _PTM.tie_weights = lambda self, *args, **kwargs: None  # type: ignore[method-assign]
         except Exception:
             _PTM = None  # type: ignore[assignment]
             _orig_tie = None
@@ -192,7 +198,7 @@ def load_model(name):
                 "  1. Close ComfyUI.\n"
                 "  2. Delete the cache folder, e.g.:\n"
                 f"       Remove-Item -Recurse -Force \"$env:HF_HUB_CACHE\\models--{repo_id.replace('/', '--')}\"\n"
-                "     (your HF_HUB_CACHE is F:\\hf-cache\\hub)\n"
+                "     (default cache: ~/.cache/huggingface/hub)\n"
                 "  3. Relaunch and retry — it will re-download cleanly."
             ) from e
         raise
@@ -239,7 +245,6 @@ def predict_mask(image_bhwc, model_name, batch_size=None):
     img_bchw = image_bhwc.permute(0, 3, 1, 2).contiguous()
 
     pre = transforms.Normalize([0.485, 0.456, 0.406], [0.229, 0.224, 0.225])
-    resized = F.interpolate(img_bchw, size=(1024, 1024), mode="bilinear", align_corners=False)
 
     def _oom_guidance():
         return (
@@ -253,29 +258,35 @@ def predict_mask(image_bhwc, model_name, batch_size=None):
         model_dtype = next(model.parameters()).dtype
         out = []
 
+        def infer(lo, hi):
+            chunk = F.interpolate(img_bchw[lo:hi], size=(1024, 1024), mode="bilinear", align_corners=False)
+            inp = pre(chunk).to(device=device, dtype=model_dtype)
+            preds = model(inp)[-1].float().sigmoid()
+            if preds.dim() == 3:
+                preds = preds.unsqueeze(1)
+            m = F.interpolate(preds, size=(h, w), mode="bilinear", align_corners=False)
+            return m.squeeze(1).clamp(0.0, 1.0).cpu()
+
         def run(lo, hi):
-            n = hi - lo
+            oom = False
             try:
-                inp = pre(resized[lo:hi]).to(device=device, dtype=model_dtype)
-                preds = model(inp)[-1].float().sigmoid()
-                if preds.dim() == 3:
-                    preds = preds.unsqueeze(1)
-                m = F.interpolate(preds, size=(h, w), mode="bilinear", align_corners=False)
-                out.append(m.squeeze(1).clamp(0.0, 1.0).cpu())
-                del inp, preds, m
+                out.append(infer(lo, hi))
             except RuntimeError as e:
                 if "out of memory" not in str(e).lower():
                     raise
-                _soft_empty_cache()
-                if n <= 1:
-                    raise RuntimeError(_oom_guidance()) from e
-                mid = lo + n // 2
-                run(lo, mid)
-                run(mid, hi)
-            else:
-                _soft_empty_cache()
+                oom = True
+            # Retry only after the except block ends: until then the traceback
+            # keeps the failed pass's tensors alive on the GPU.
+            _soft_empty_cache()
+            if not oom:
+                return
+            if hi - lo <= 1:
+                raise RuntimeError(_oom_guidance())
+            mid = lo + (hi - lo) // 2
+            run(lo, mid)
+            run(mid, hi)
 
-        lo, total = 0, resized.shape[0]
+        lo, total = 0, img_bchw.shape[0]
         while lo < total:
             run(lo, min(lo + per, total))
             lo += per

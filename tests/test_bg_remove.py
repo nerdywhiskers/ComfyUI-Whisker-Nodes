@@ -3,7 +3,7 @@
 import pytest
 
 torch = pytest.importorskip("torch")
-from nodes import bg_remove  # noqa: E402
+from whisker_nodes.nodes import bg_remove  # noqa: E402
 
 EXPECTED_INPUTS = [
     "image",

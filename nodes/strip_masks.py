@@ -90,6 +90,10 @@ class StripMaskGenerator:
     RETURN_NAMES = tuple(f"mask_{i + 1}" for i in range(8))
     FUNCTION = "generate"
     CATEGORY = "whisker-nodes"
+    DESCRIPTION = (
+        "Split a canvas into 2-8 horizontal or vertical strip masks that tile it "
+        "without gaps or overlap, with optional wavy edges and blur."
+    )
 
     def generate(self, width, height, num_masks, orientation,
                  primary_mask_index, primary_mask_size,

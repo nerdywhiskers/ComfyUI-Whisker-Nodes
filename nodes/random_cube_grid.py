@@ -59,6 +59,16 @@ class RandomCubeGrid:
     FUNCTION = "generate_grid"
 
     CATEGORY = "whisker-nodes"
+    DESCRIPTION = (
+        "Place white squares at random on a black grid, with control over density, "
+        "gaps, sizes and the first and last columns. Outputs the image and the cube "
+        "coordinates as JSON."
+    )
+
+    @classmethod
+    def IS_CHANGED(cls, seed, **kwargs):
+        # -1 means "new grid every run", so it must never hit ComfyUI's cache.
+        return float("nan") if seed == -1 else seed
 
     def generate_grid(
         self, grid_width, grid_height, output_resolution, min_cube_size, max_cube_size,
@@ -68,7 +78,7 @@ class RandomCubeGrid:
         # Set random seed
         if seed == -1:
             seed = random.randint(0, 999999)
-        random.seed(seed)
+        rng = random.Random(seed)
 
         # Ensure valid row ranges
         if first_col_start_row > first_col_end_row:
@@ -76,14 +86,19 @@ class RandomCubeGrid:
         if last_col_start_row > last_col_end_row:
             last_col_start_row, last_col_end_row = last_col_end_row, last_col_start_row
 
+        if min_col_gap > max_col_gap:
+            min_col_gap, max_col_gap = max_col_gap, min_col_gap
+        if min_row_gap > max_row_gap:
+            min_row_gap, max_row_gap = max_row_gap, min_row_gap
+
         # Determine aspect ratio and resolution scaling
         aspect_ratio = grid_width / grid_height
         if grid_width > grid_height:
             width_px = output_resolution
-            height_px = int(output_resolution / aspect_ratio)
+            height_px = max(1, int(output_resolution / aspect_ratio))
         else:
             height_px = output_resolution
-            width_px = int(output_resolution * aspect_ratio)
+            width_px = max(1, int(output_resolution * aspect_ratio))
 
         # Create blank black image
         image = np.zeros((height_px, width_px, 3), dtype=np.uint8)
@@ -103,7 +118,7 @@ class RandomCubeGrid:
         for col in col_positions:
             if first_last_density_toggle == "disabled" and (col == 0 or col == grid_width - 1):
                 selected_cols.append(col)  # Ensure first & last column are always placed
-            elif col - last_col >= random.randint(min_col_gap, max_col_gap):
+            elif col - last_col >= rng.randint(min_col_gap, max_col_gap):
                 selected_cols.append(col)
                 last_col = col
 
@@ -120,7 +135,7 @@ class RandomCubeGrid:
 
             # Apply density only if enabled for first/last columns
             if first_last_density_toggle == "enabled" or (col != 0 and col != grid_width - 1):
-                row_candidates = [row for row in row_range if random.random() < density]
+                row_candidates = [row for row in row_range if rng.random() < density]
             else:
                 row_candidates = list(row_range)  # Force placement if disabled
 
@@ -130,7 +145,7 @@ class RandomCubeGrid:
             for row in row_candidates:
                 if first_last_density_toggle == "disabled" and (col == 0 or col == grid_width - 1):
                     selected_rows.append(row)  # Ensure full row placement
-                elif row - last_row >= random.randint(min_row_gap, max_row_gap):
+                elif row - last_row >= rng.randint(min_row_gap, max_row_gap):
                     selected_rows.append(row)
                     last_row = row
 
@@ -138,12 +153,12 @@ class RandomCubeGrid:
                 row_px = int(row * unit_height)
 
                 # Random cube size in unit scale
-                cube_size_units = random.uniform(min_cube_size, max_cube_size)
-                cube_width_px = int(cube_size_units * unit_width)
-                cube_height_px = int(cube_size_units * unit_height)
+                cube_size_units = rng.uniform(min_cube_size, max_cube_size)
+                cube_width_px = max(1, int(cube_size_units * unit_width))
+                cube_height_px = max(1, int(cube_size_units * unit_height))
 
                 # Ensure the cube fits in the output resolution
-                if col_px + cube_width_px < width_px and row_px + cube_height_px < height_px:
+                if col_px + cube_width_px <= width_px and row_px + cube_height_px <= height_px:
                     image[row_px:row_px+cube_height_px, col_px:col_px+cube_width_px] = [255, 255, 255]
                     cube_coordinates.append((col, row, cube_size_units))
 
