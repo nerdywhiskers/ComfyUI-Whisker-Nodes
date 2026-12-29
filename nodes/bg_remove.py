@@ -52,7 +52,7 @@ def resolve_canvas_anchor(
 
 class BGRemoveCompose:
     """
-    Remove background with BiRefNet and composite the asset onto a
+    Remove background with BiRefNet or RMBG-2.0 and composite the asset onto a
     canvas of user-specified size.
 
     Pipeline:
@@ -133,7 +133,7 @@ class BGRemoveCompose:
     FUNCTION = "compose"
     CATEGORY = "whisker-nodes"
     DESCRIPTION = (
-        "Remove the image background with BiRefNet, then crop, scale "
+        "Remove the image background with BiRefNet or RMBG-2.0, then crop, scale "
         "and place the subject on a transparent or solid-color canvas."
     )
 

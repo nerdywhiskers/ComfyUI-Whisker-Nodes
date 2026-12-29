@@ -51,6 +51,7 @@ def native(monkeypatch, tmp_path):
         "comfy": comfy,
         "comfy.bg_removal_model": bg_model,
         "comfy.model_management": manager,
+        "onnxruntime": None,
         "transformers": None,
         "huggingface_hub": None,
     }
@@ -125,11 +126,18 @@ def test_missing_native_comfyui_error(native, monkeypatch):
 
 
 @pytest.mark.parametrize("node", ["compose", "per-frame", "whole-sheet"])
-def test_legacy_rmbg_has_actionable_error(node, monkeypatch):
+def test_missing_rmbg_file_explains_setup(node, monkeypatch):
+    def resolve(category, filename):
+        assert (category, filename) == ("background_removal", "rmbg-2.0.onnx")
+        raise FileNotFoundError(filename)
+
+    registry = types.ModuleType("folder_paths")
+    registry.get_full_path_or_raise = resolve
+    monkeypatch.setitem(sys.modules, "folder_paths", registry)
     monkeypatch.setitem(sys.modules, "comfy", None)
-    monkeypatch.setitem(sys.modules, "transformers", None)
+    monkeypatch.setitem(sys.modules, "onnxruntime", None)
     frames = torch.ones(1, 5, 7, 3)
-    with pytest.raises(ValueError, match=r"RMBG-2\.0.*BiRefNet"):
+    with pytest.raises(FileNotFoundError, match=r"onnx/model\.onnx.*models/background_removal/rmbg-2\.0\.onnx"):
         if node == "compose":
             compose(frames, "RMBG-2.0")
         else:
@@ -137,7 +145,7 @@ def test_legacy_rmbg_has_actionable_error(node, monkeypatch):
 
 
 def test_sprite_sheet_none_ignores_saved_model_and_uses_input_alpha(monkeypatch):
-    for name in ("folder_paths", "comfy", "comfy.bg_removal_model", "transformers"):
+    for name in ("folder_paths", "comfy", "comfy.bg_removal_model", "onnxruntime", "transformers"):
         monkeypatch.setitem(sys.modules, name, None)
     frames = torch.ones(3, 5, 7, 4)
     frames[..., 3] = 0.4

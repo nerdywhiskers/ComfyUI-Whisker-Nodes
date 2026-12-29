@@ -1,5 +1,7 @@
 -r requirements.txt
 flake8
+onnx
+onnxruntime
 pytest
 torch
 torchvision

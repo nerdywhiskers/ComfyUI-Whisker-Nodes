@@ -2,9 +2,9 @@ from functools import lru_cache
 
 import torch
 
-# Keep the legacy value in both widgets so saved workflows still validate.
 MODEL_CHOICES = ("BiRefNet", "RMBG-2.0")
 MODEL_FILENAME = "birefnet.safetensors"
+RMBG_FILENAME = "rmbg-2.0.onnx"
 MODEL_FOLDER = "background_removal"
 DEFAULT_MASK_BATCH_SIZE = 4
 
@@ -33,24 +33,31 @@ def _load_native_model(path):
 
 
 def load_model(name):
-    if name == "RMBG-2.0":
-        raise ValueError(
-            f"RMBG-2.0 is no longer supported. Select BiRefNet and install "
-            f"models/{MODEL_FOLDER}/{MODEL_FILENAME}."
-        )
-    if name != "BiRefNet":
-        raise ValueError(f"Unknown background removal model {name!r}. Select BiRefNet.")
+    if name not in MODEL_CHOICES:
+        raise ValueError(f"Unknown background removal model {name!r}. Select BiRefNet or RMBG-2.0.")
 
     import folder_paths
 
+    filename = RMBG_FILENAME if name == "RMBG-2.0" else MODEL_FILENAME
     try:
-        path = folder_paths.get_full_path_or_raise(MODEL_FOLDER, MODEL_FILENAME)
+        path = folder_paths.get_full_path_or_raise(MODEL_FOLDER, filename)
     except FileNotFoundError as exc:
+        source = (
+            "Download BRIA's official float32 onnx/model.onnx from "
+            "https://huggingface.co/briaai/RMBG-2.0 after obtaining access. "
+            "Rename it to rmbg-2.0.onnx. "
+            if name == "RMBG-2.0" else ""
+        )
         raise FileNotFoundError(
-            f"BiRefNet weights are missing. Place {MODEL_FILENAME} at "
-            f"models/{MODEL_FOLDER}/{MODEL_FILENAME} or in a {MODEL_FOLDER} "
+            f"{name} weights are missing. {source}Place {filename} at "
+            f"models/{MODEL_FOLDER}/{filename} or in a {MODEL_FOLDER} "
             "directory registered in extra_model_paths.yaml."
         ) from exc
+
+    if name == "RMBG-2.0":
+        from . import rmbg_onnx
+
+        return rmbg_onnx.load_model(path)
     return _load_native_model(path)
 
 
@@ -58,7 +65,20 @@ def load_model(name):
 def predict_mask(image_bhwc, model_name, batch_size=None):
     """Return CPU float32 foreground alpha at the input size in BHW layout."""
     model = load_model(model_name)
-    from comfy import model_management
+    if model_name == "RMBG-2.0":
+        from . import rmbg_onnx
+
+        is_oom = rmbg_onnx.is_oom
+        clear_cache = None
+        memory_to_free = "system RAM"
+    else:
+        from comfy import model_management
+
+        def is_oom(exc):
+            return isinstance(exc, RuntimeError) and model_management.is_oom(exc)
+
+        clear_cache = model_management.soft_empty_cache
+        memory_to_free = "GPU memory"
 
     _, _, _, channels = image_bhwc.shape
     if channels not in (3, 4):
@@ -69,20 +89,19 @@ def predict_mask(image_bhwc, model_name, batch_size=None):
 
     def run(chunk):
         try:
-            # Native preprocessing batches the chunk and runs one forward pass per
-            # image. It resizes logits to source size before applying sigmoid.
             foreground = model.encode_image(chunk[..., :3])
             masks.append(foreground.to(device="cpu", dtype=torch.float32))
             return
-        except RuntimeError as exc:
-            if not model_management.is_oom(exc):
+        except Exception as exc:
+            if not is_oom(exc):
                 raise
 
         # The failed inference traceback releases its tensors before the retry.
-        model_management.soft_empty_cache()
+        if clear_cache is not None:
+            clear_cache()
         if len(chunk) == 1:
             raise RuntimeError(
-                "BG removal ran out of memory on a single image. Free GPU memory "
+                f"BG removal ran out of memory on a single image. Free {memory_to_free} "
                 "or reduce the input size, target_frame_count, or target_resolution."
             )
         midpoint = len(chunk) // 2

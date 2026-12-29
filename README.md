@@ -40,7 +40,7 @@ Restart ComfyUI after pulling.
 
 <img width="1625" height="609" alt="image" src="https://github.com/user-attachments/assets/c6f246a8-8f5f-4fe2-b64f-6fc8176f062f" />
 
-Removes the background with BiRefNet and composes the subject onto a canvas at user-specified dimensions. See [model setup](#models) before running it.
+Removes the background with BiRefNet or BRIA RMBG-2.0 and composes the subject onto a canvas at user-specified dimensions. See [model setup](#models) before running it.
 
 - `background`: `alpha` (transparent canvas) or `color` (solid `bg_color` canvas, alpha-blended).
 - `position`: nine canvas anchors (`top-left` … `bottom-right`) within the padded destination area.
@@ -59,11 +59,11 @@ Concatenates frames from an `IMAGE` batch (e.g. from VideoHelperSuite's "Load Vi
 - `target_frame_count`: number of frames to keep, spread evenly over the whole batch.
 - `start_index` / `end_index`: applied to the **pruned** set; `-1` = last.
 - `grid_cols × grid_rows`: explicit grid layout.
-- `target_resolution`: longest side of the final sheet (frames are resized first, so memory tracks the output size).
-- `bg_removal` controls whether BiRefNet runs on each frame (`per-frame`) or the assembled sheet (`whole-sheet`). Select `none` to build the sheet without loading a model. This mode preserves alpha from RGBA frames.
+- `target_resolution`: target for the longest side of the final sheet. Frames scale proportionally before tiling, with cell dimensions rounded to whole pixels. A value of `0` keeps the original frame size.
+- `bg_removal` runs the selected model on each frame (`per-frame`) or the assembled sheet (`whole-sheet`). Select `none` to build the sheet without loading a model. This mode preserves alpha from RGBA frames.
 - `padding_top/bottom/left/right` + `position`: only effective with `per-frame` bg removal (or `none` with RGBA input) — all frames are cropped to one shared box covering the subject in every frame, then anchored within `(cell − paddings)`, so motion between frames is preserved.
 - `crop_padding` / `fit_to_canvas` / `original_image_scale`: same crop → scale → anchor pipeline as BG Remove + Compose, applied per sprite cell (by default, no extra crop padding and no upscaling).
-- `batch_size` caps the number of frames preprocessed together (default `4`). ComfyUI runs inference one frame at a time. If a chunk runs out of memory, it retries in halves down to single frames.
+- `batch_size` caps the number of frames preprocessed together (default `4`). Both backends run inference one frame at a time. If a chunk runs out of memory, it retries in halves down to single frames.
 - The node returns a 4-channel RGBA `IMAGE` and a foreground `MASK` that matches the image alpha channel.
 
 ### Whisker: Shape Mask
@@ -107,17 +107,31 @@ Wraps an image by `offset_x` / `offset_y` pixels via `torch.roll` (true tile-sty
 
 ## Models
 
-Background removal uses the native BiRefNet loader in ComfyUI v0.50.0 or later. ComfyUI manages model placement and offloading.
+### BiRefNet
+
+BiRefNet uses the native loader in ComfyUI v0.50.0 or later. ComfyUI manages model placement and offloading.
 
 1. Obtain the ComfyUI-packaged `birefnet.safetensors` manually. [ComfyUI BiRefNet model page](https://comfy.org/hub/models/local/birefnet/)
 2. Put the file at `ComfyUI/models/background_removal/birefnet.safetensors`, or in a directory registered under `background_removal` in `extra_model_paths.yaml`. ComfyUI searches those locations in its configured order.
 3. Select `BiRefNet` in either Whisker node. The pack loads the local safetensors checkpoint at execution time.
 
+### BRIA RMBG-2.0
+
+This optional backend uses ONNX Runtime's `CPUExecutionProvider`, including on systems where ComfyUI uses Intel XPU. It loads the local model at execution time and reuses one cached session. Setup is manual. The nodes run without downloading models, installing packages, or importing remote model code.
+
+1. Sign in to Hugging Face and complete the access form on BRIA's model page. The download is gated and returns HTTP 401 without authentication. BRIA publishes the weights under CC BY-NC 4.0 for non-commercial use. Commercial use requires an agreement with BRIA. [BRIA model card and license](https://huggingface.co/briaai/RMBG-2.0#model-details)
+2. Download BRIA's standalone float32 file named `onnx/model.onnx` (about 1.02 GB) from the official ONNX folder. Rename the downloaded `model.onnx` to `rmbg-2.0.onnx`. [Official ONNX files](https://huggingface.co/briaai/RMBG-2.0/tree/main/onnx)
+3. Put it at `ComfyUI/models/background_removal/rmbg-2.0.onnx` or in a directory registered under `background_removal` in `extra_model_paths.yaml`.
+4. Install ONNX Runtime with the Python that runs ComfyUI. Run `python -m pip install onnxruntime` in that environment. For Windows portable, run `python_embeded\python.exe -m pip install onnxruntime` from `ComfyUI_windows_portable`.
+5. Restart ComfyUI and select `RMBG-2.0` in either Whisker node.
+
+The backend resizes RGB to 1024 × 1024 with bicubic interpolation and applies BRIA's channel normalization. It reads one foreground probability plane per image and resizes it to the input size using bilinear interpolation. BRIA's example uses the ONNX probabilities directly and squeezes the singleton axes. CI checks the adapter with a generated ONNX graph. Inspecting and running the official graph requires authenticated access. [BRIA ONNX inference example](https://huggingface.co/briaai/RMBG-2.0/discussions/10)
+
 ### Migrating from 1.2.0
 
 Saved `BiRefNet` workflows keep their settings. Install the single ComfyUI checkpoint above to replace any old model bundle under `models/rmbg/` or in a model cache.
 
-`RMBG-2.0` remains in the model widget so saved workflows can open. It raises an error when used for background removal. Switch the model to `BiRefNet` and install the checkpoint, or set the Sprite Sheet Generator's `bg_removal` to `none` to build the sheet without a model.
+Saved `RMBG-2.0` workflows keep their selection. Install the standalone ONNX file and ONNX Runtime as described above. Set the Sprite Sheet Generator's `bg_removal` to `none` to build sheets without a model.
 
 ## License
 

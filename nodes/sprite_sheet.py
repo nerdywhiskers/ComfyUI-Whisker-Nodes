@@ -108,15 +108,15 @@ class SpriteSheetGenerator:
     whole batch, then keep [start_index..end_index]
     of the pruned list (end_index = -1 means last).
 
-    target_resolution constrains the final sheet's longest side. When > 0,
-    each frame is resized first so the assembled sheet's longest side equals
-    this value (bg removal then runs at the resized resolution, which can
+    target_resolution sets a target for the final sheet's longest side. When > 0,
+    each frame is resized proportionally, with cell dimensions rounded to
+    whole pixels (bg removal then runs at the resized resolution, which can
     avoid OOM on very large inputs). When 0, frames keep their native size
     and the sheet is just frame_size * grid.
 
     bg_removal:
       - 'none': preserve incoming alpha or use opaque frames.
-      - 'per-frame': run BiRefNet on each kept frame at the
+      - 'per-frame': run the selected model on each kept frame at the
         (post-resize) frame resolution, then tile the bg-removed frames.
       - 'whole-sheet': assemble the sheet first, then run a single bg
         removal pass on the entire sheet (model downsamples to 1024
@@ -132,8 +132,8 @@ class SpriteSheetGenerator:
     Effective when bg_removal is 'per-frame', and when bg_removal is 'none'
     with RGBA input frames. Ignored for 'whole-sheet'.
 
-    batch_size caps the number of frames ComfyUI preprocesses together.
-    ComfyUI runs inference one frame at a time. If a chunk runs out of
+    batch_size caps the number of frames preprocessed together.
+    Both backends run inference one frame at a time. If a chunk runs out of
     memory, it retries in halves down to single frames.
 
     The output IMAGE is always 4-channel RGBA. The MASK output mirrors the
