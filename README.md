@@ -40,7 +40,7 @@ Restart ComfyUI after pulling.
 
 <img width="1625" height="609" alt="image" src="https://github.com/user-attachments/assets/c6f246a8-8f5f-4fe2-b64f-6fc8176f062f" />
 
-Removes the background of an input image with **BiRefNet** (MIT) or **RMBG-2.0** (BRIA, non-commercial) and composes the asset onto a canvas at user-specified dimensions.
+Removes the background with BiRefNet and composes the subject onto a canvas at user-specified dimensions. See [model setup](#models) before running it.
 
 - `background`: `alpha` (transparent canvas) or `color` (solid `bg_color` canvas, alpha-blended).
 - `position`: nine canvas anchors (`top-left` … `bottom-right`) within the padded destination area.
@@ -48,9 +48,7 @@ Removes the background of an input image with **BiRefNet** (MIT) or **RMBG-2.0**
 - `original_image_scale`: multiplier on the cropped asset when `fit_to_canvas` is OFF; oversized results are reduced proportionally to fit.
 - `padding_top/bottom/left/right`: destination-canvas margins used for fitting and anchor placement.
 - `crop_padding`: source pixels retained around the predicted foreground bounds before resizing (default `20`).
-- Output: 4-channel RGBA `IMAGE` + `MASK`.
-
-The model is moved to GPU only during inference and back to CPU between calls (via `comfy.model_management`), so it can share VRAM with diffusion models.
+- The node returns a 4-channel RGBA `IMAGE` and a foreground `MASK`. A mask value of 1 marks the subject, and 0 marks the background. The mask still describes the subject when the color canvas makes the image opaque.
 
 ### Whisker: Sprite Sheet Generator
 
@@ -62,11 +60,11 @@ Concatenates frames from an `IMAGE` batch (e.g. from VideoHelperSuite's "Load Vi
 - `start_index` / `end_index`: applied to the **pruned** set; `-1` = last.
 - `grid_cols × grid_rows`: explicit grid layout.
 - `target_resolution`: longest side of the final sheet (frames are resized first, so memory tracks the output size).
-- `bg_removal`: `none`, `per-frame` (BiRefNet/RMBG on each frame), or `whole-sheet` (single pass on the assembled sheet).
+- `bg_removal` controls whether BiRefNet runs on each frame (`per-frame`) or the assembled sheet (`whole-sheet`). Select `none` to build the sheet without loading a model. This mode preserves alpha from RGBA frames.
 - `padding_top/bottom/left/right` + `position`: only effective with `per-frame` bg removal (or `none` with RGBA input) — all frames are cropped to one shared box covering the subject in every frame, then anchored within `(cell − paddings)`, so motion between frames is preserved.
 - `crop_padding` / `fit_to_canvas` / `original_image_scale`: same crop → scale → anchor pipeline as BG Remove + Compose, applied per sprite cell (by default, no extra crop padding and no upscaling).
-- `batch_size`: frames per bg-removal forward pass (default `4`). Only one chunk is on GPU at a time; lower to `1`–`2` on small GPUs, OOMs auto-retry in halves.
-- Output: 4-channel RGBA `IMAGE` + `MASK`.
+- `batch_size` caps the number of frames preprocessed together (default `4`). ComfyUI runs inference one frame at a time. If a chunk runs out of memory, it retries in halves down to single frames.
+- The node returns a 4-channel RGBA `IMAGE` and a foreground `MASK` that matches the image alpha channel.
 
 ### Whisker: Shape Mask
 
@@ -109,12 +107,17 @@ Wraps an image by `offset_x` / `offset_y` pixels via `torch.roll` (true tile-sty
 
 ## Models
 
-The BG removal models download to your HuggingFace cache on first use (`~/.cache/huggingface/hub/`):
+Background removal uses the native BiRefNet loader in ComfyUI v0.50.0 or later. ComfyUI manages model placement and offloading.
 
-- **BiRefNet** (`ZhengPeng7/BiRefNet`) — MIT license, ~880 MB. Default. Good edge quality on hair, fur, fine details.
-- **RMBG-2.0** (`briaai/RMBG-2.0`) — BRIA license, **non-commercial without a paid license**, ~885 MB.
+1. Obtain the ComfyUI-packaged `birefnet.safetensors` manually. [ComfyUI BiRefNet model page](https://comfy.org/hub/models/local/birefnet/)
+2. Put the file at `ComfyUI/models/background_removal/birefnet.safetensors`, or in a directory registered under `background_removal` in `extra_model_paths.yaml`. ComfyUI searches those locations in its configured order.
+3. Select `BiRefNet` in either Whisker node. The pack loads the local safetensors checkpoint at execution time.
 
-If you intend to use the BG removal nodes commercially, stick with **BiRefNet**.
+### Migrating from 1.2.0
+
+Saved `BiRefNet` workflows keep their settings. Install the single ComfyUI checkpoint above to replace any old model bundle under `models/rmbg/` or in a model cache.
+
+`RMBG-2.0` remains in the model widget so saved workflows can open. It raises an error when used for background removal. Switch the model to `BiRefNet` and install the checkpoint, or set the Sprite Sheet Generator's `bg_removal` to `none` to build the sheet without a model.
 
 ## License
 

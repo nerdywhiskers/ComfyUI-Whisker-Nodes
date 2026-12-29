@@ -1,4 +1,2 @@
-transformers>=4.40
 numpy
 Pillow
-timm>=1.0

@@ -39,7 +39,8 @@ jobs:
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
-          pip install torch numpy Pillow transformers torchvision pytest
+          python -m pip install --index-url https://download.pytorch.org/whl/cpu torch torchvision
+          python -m pip install -r requirements-dev.txt
       - name: Test imports (mimic ComfyUI loader)
         run: |
           # Load __init__.py via spec_from_file_location, the way ComfyUI's

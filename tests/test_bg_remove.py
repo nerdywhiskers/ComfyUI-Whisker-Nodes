@@ -55,6 +55,7 @@ def test_input_schema_preserves_order_and_appends_crop_padding():
     required = bg_remove.BGRemoveCompose.INPUT_TYPES()["required"]
     assert list(required) == EXPECTED_INPUTS
     assert required["crop_padding"][1]["default"] == 20
+    assert required["model"] == (["BiRefNet", "RMBG-2.0"], {"default": "BiRefNet"})
 
 
 @pytest.mark.parametrize("padding,bounds", [(0, (0, 0, 5, 5)), (20, (1, 2, 6, 7))])

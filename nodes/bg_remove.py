@@ -1,7 +1,7 @@
 import torch
 import torch.nn.functional as F
 
-from ..utils.bg_remove_utils import MODEL_REGISTRY, predict_mask, mask_bbox, hex_to_rgb
+from ..utils.bg_remove_utils import MODEL_CHOICES, predict_mask, mask_bbox, hex_to_rgb
 
 POSITIONS = [
     "top-left",
@@ -52,7 +52,7 @@ def resolve_canvas_anchor(
 
 class BGRemoveCompose:
     """
-    Remove background with BiRefNet/RMBG-2.0 and composite the asset onto a
+    Remove background with BiRefNet and composite the asset onto a
     canvas of user-specified size.
 
     Pipeline:
@@ -82,7 +82,7 @@ class BGRemoveCompose:
         return {
             "required": {
                 "image": ("IMAGE",),
-                "model": (list(MODEL_REGISTRY.keys()), {"default": "BiRefNet"}),
+                "model": (list(MODEL_CHOICES), {"default": "BiRefNet"}),
                 "canvas_width": ("INT", {"default": 1024, "min": 16, "max": 8192, "step": 8}),
                 "canvas_height": ("INT", {"default": 1024, "min": 16, "max": 8192, "step": 8}),
                 "background": (["alpha", "color"], {"default": "alpha"}),
@@ -133,7 +133,7 @@ class BGRemoveCompose:
     FUNCTION = "compose"
     CATEGORY = "whisker-nodes"
     DESCRIPTION = (
-        "Remove an image's background with BiRefNet or RMBG-2.0, then crop, scale "
+        "Remove the image background with BiRefNet, then crop, scale "
         "and place the subject on a transparent or solid-color canvas."
     )
 

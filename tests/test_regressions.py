@@ -2,7 +2,6 @@
 import json
 import pathlib
 import random
-import weakref
 
 import pytest
 import torch
@@ -75,40 +74,6 @@ def test_bg_remove_crops_to_incoming_alpha(monkeypatch):
     )
     points = mask[0].nonzero()
     assert points.min(0).values.tolist() == [8, 8] and points.max(0).values.tolist() == [11, 11]
-
-
-class FakeModel(torch.nn.Module):
-    """Raises OOM above max_batch and records whether failed tensors were freed."""
-
-    def __init__(self, max_batch):
-        super().__init__()
-        self.weight = torch.nn.Parameter(torch.zeros(1))
-        self.max_batch = max_batch
-        self.failed = []
-
-    def forward(self, x):
-        assert all(ref() is None for ref in self.failed), "failed pass still held during retry"
-        if x.shape[0] > self.max_batch:
-            activation = x * 2
-            self.failed.append(weakref.ref(activation))
-            raise RuntimeError("CUDA out of memory")
-        return [x[:, :1]]
-
-
-def test_oom_retry_frees_failed_pass_and_keeps_order(monkeypatch):
-    model = FakeModel(max_batch=1)
-    monkeypatch.setitem(bg_remove_utils.MODEL_CACHE, "BiRefNet", model)
-    frames = torch.linspace(0, 1, 5).view(5, 1, 1, 1).expand(5, 8, 8, 3)
-    mask = bg_remove_utils.predict_mask(frames, "BiRefNet", batch_size=4)
-    assert model.failed
-    levels = mask.mean(dim=(1, 2))
-    assert mask.shape == (5, 8, 8) and torch.all(levels[1:] > levels[:-1])
-
-
-def test_oom_on_single_frame_gives_guidance(monkeypatch):
-    monkeypatch.setitem(bg_remove_utils.MODEL_CACHE, "BiRefNet", FakeModel(max_batch=0))
-    with pytest.raises(RuntimeError, match="target_frame_count"):
-        bg_remove_utils.predict_mask(torch.rand(2, 8, 8, 3), "BiRefNet")
 
 
 def test_sample_workflow_widget_values_are_valid():
