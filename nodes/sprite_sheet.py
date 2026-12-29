@@ -1,7 +1,7 @@
 import torch
 import torch.nn.functional as F
 
-from ..utils.bg_remove_utils import MODEL_REGISTRY, predict_mask, mask_bbox
+from ..utils.bg_remove_utils import MODEL_CHOICES, predict_mask, mask_bbox
 from .bg_remove import POSITIONS, resolve_canvas_anchor
 
 
@@ -108,15 +108,15 @@ class SpriteSheetGenerator:
     whole batch, then keep [start_index..end_index]
     of the pruned list (end_index = -1 means last).
 
-    target_resolution constrains the final sheet's longest side. When > 0,
-    each frame is resized first so the assembled sheet's longest side equals
-    this value (bg removal then runs at the resized resolution, which can
+    target_resolution sets a target for the final sheet's longest side. When > 0,
+    each frame is resized proportionally, with cell dimensions rounded to
+    whole pixels (bg removal then runs at the resized resolution, which can
     avoid OOM on very large inputs). When 0, frames keep their native size
     and the sheet is just frame_size * grid.
 
     bg_removal:
-      - 'none': sprite sheet alpha is 1.0 everywhere.
-      - 'per-frame': run BiRefNet/RMBG-2.0 on each kept frame at the
+      - 'none': preserve incoming alpha or use opaque frames.
+      - 'per-frame': run the selected model on each kept frame at the
         (post-resize) frame resolution, then tile the bg-removed frames.
       - 'whole-sheet': assemble the sheet first, then run a single bg
         removal pass on the entire sheet (model downsamples to 1024
@@ -132,13 +132,13 @@ class SpriteSheetGenerator:
     Effective when bg_removal is 'per-frame', and when bg_removal is 'none'
     with RGBA input frames. Ignored for 'whole-sheet'.
 
-    batch_size caps how many frames go through bg removal per forward pass.
-    Only one chunk sits on GPU at a time, so high frame counts cost time,
-    not VRAM; OOMs halve the chunk automatically down to single frames.
+    batch_size caps the number of frames preprocessed together.
+    Both backends run inference one frame at a time. If a chunk runs out of
+    memory, it retries in halves down to single frames.
 
     The output IMAGE is always 4-channel RGBA. The MASK output mirrors the
-    sheet's alpha channel (all 1s when bg_removal is 'none' and the input
-    has no alpha).
+    sheet's alpha channel. With bg_removal set to 'none' and RGB input,
+    filled cells are opaque.
 
     RGBA input frames are accepted: only RGB is fed to the bg-removal
     model, while any incoming alpha is preserved (multiplied with the
@@ -161,7 +161,7 @@ class SpriteSheetGenerator:
                 "grid_rows": ("INT", {"default": 4, "min": 1, "max": 64, "step": 1}),
                 "target_resolution": ("INT", {"default": 0, "min": 0, "max": 16384, "step": 8}),
                 "bg_removal": (["none", "per-frame", "whole-sheet"], {"default": "none"}),
-                "model": (list(MODEL_REGISTRY.keys()), {"default": "BiRefNet"}),
+                "model": (list(MODEL_CHOICES), {"default": "BiRefNet"}),
                 "padding_top": ("INT", {"default": 0, "min": 0, "max": 4096, "step": 1}),
                 "padding_bottom": ("INT", {"default": 0, "min": 0, "max": 4096, "step": 1}),
                 "padding_left": ("INT", {"default": 0, "min": 0, "max": 4096, "step": 1}),
@@ -201,7 +201,7 @@ class SpriteSheetGenerator:
                         "min": 1,
                         "max": 128,
                         "step": 1,
-                        "tooltip": "Frames per bg-removal forward pass. Only one chunk is on GPU at a time, so lower to 1-2 on small GPUs if per-frame bg removal runs out of memory.",
+                        "tooltip": "Frames preprocessed together for background removal. Lower this if a chunk runs out of GPU memory.",
                     },
                 ),
             }

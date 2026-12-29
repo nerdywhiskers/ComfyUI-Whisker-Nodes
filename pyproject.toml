@@ -1,16 +1,14 @@
 [project]
 name = "ComfyUI-Whisker-Nodes"
-version = "1.2.0"
+version = "1.2.1"
 description = "Image and mask compositing utilities for ComfyUI: background removal, sprite sheets, strip masks, shape masks, cube grids, and image offsetting"
 authors = [
     {name = "nerdywhiskers"}
 ]
 license = {text = "Apache-2.0"}
 dependencies = [
-    "transformers>=4.40",
     "numpy",
-    "Pillow",
-    "timm>=1.0"
+    "Pillow"
 ]
 requires-python = ">=3.8"
 
@@ -20,7 +18,7 @@ Homepage = "https://github.com/nerdywhiskers/ComfyUI-Whisker-Nodes"
 
 [tool.comfy]
 PublisherId = "nerdywhiskers"
-DisplayName = "Whisker Nodes"
+DisplayName = "ComfyUI-Whisker-Nodes"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

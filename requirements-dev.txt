@@ -1,8 +1,7 @@
-# Development dependencies
+-r requirements.txt
 flake8
+onnx
+onnxruntime
 pytest
 torch
-numpy
-Pillow
-transformers
 torchvision
