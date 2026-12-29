@@ -20,7 +20,7 @@ Homepage = "https://github.com/nerdywhiskers/ComfyUI-Whisker-Nodes"
 
 [tool.comfy]
 PublisherId = "nerdywhiskers"
-DisplayName = "Whisker Nodes"
+DisplayName = "ComfyUI-Whisker-Nodes"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
